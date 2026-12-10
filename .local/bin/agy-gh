@@ -137,12 +137,13 @@ trap - EXIT
 # A command(...) allow rule also lets the command run outside the sandbox
 # without a prompt, so move those rules to ask for this session. Ask wins over
 # allow, so this holds whether --settings replaces or merges the rules.
+# --settings rejects keys it does not know, such as "$schema".
 if ! SESSION_SETTINGS="$(jq -cs --arg home "$HOME" '
   (.[1] | walk(if type == "string" then sub("\\(~/"; "(" + $home + "/") else . end)) as $s
   | (reduce ("allow", "ask", "deny") as $k (.[0].permissions // {};
       if $s.permissions[$k] then .[$k] = ((.[$k] // []) + $s.permissions[$k] | unique) else . end)) as $p
   | [($p.allow // [])[] | select(startswith("command("))] as $cmd
-  | ($s | del(.permissions)) + {permissions: (
+  | ($s | del(.permissions, ."$schema")) + {permissions: (
       $p
       | .allow = ((.allow // []) - $cmd)
       | if ($cmd | length) > 0 then .ask = ((.ask // []) + $cmd | unique) else . end)}
