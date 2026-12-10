@@ -37,22 +37,26 @@ Ubuntu 側は [takedah/ubuntu_playbooks](https://github.com/takedah/ubuntu_playb
 | `.editorconfig` | 両方 | 言語ごとのインデント幅 |
 | `.flake8` | 両方 | black に合わせた flake8 設定（max-line-length 88） |
 | `.claude/settings.json` | 両方 | Claude Code の通常セッションの設定（読み取り拒否、sandbox） |
-| `.claude/settings-aws.json` | 両方 | AWS セッション用の追加設定（`AWS_*` の mask、通信先の制限） |
-| `.claude/settings-gh.json` | 両方 | GitHub セッション用の追加設定（`GH_TOKEN` の mask、通信先の制限） |
+| `.claude/settings-aws.json` | 両方 | AWS セッション用の追加設定（`AWS_*` の mask、通信先の制限、sandbox 外の実行禁止） |
+| `.claude/settings-gh.json` | 両方 | GitHub セッション用の追加設定（`GH_TOKEN` の mask、通信先の制限、sandbox 外の実行禁止） |
 | `.claude/CLAUDE.md` | 両方 | Claude Code 全体への指示（役割分担、認証情報が必要な作業の扱い、変更時の承認ルール） |
 | `.local/bin/claude-safe` | 両方 | Claude Code を認証情報なしで起動するラッパー |
 | `.local/bin/claude-aws` | 両方 | AWS の資格情報を渡して Claude Code を起動するラッパー |
 | `.local/bin/claude-gh` | 両方 | GitHub の資格情報を渡して Claude Code を起動するラッパー |
 | `.codex/AGENTS.md` | 両方 | Codex 全体への指示（役割分担、レビューの進め方、認証情報・承認ルール） |
-| `.codex/aws.config.toml` | 両方 | Codex の AWS セッション用プロファイル（`AWS_*` だけ渡す、通信先の制限） |
-| `.codex/gh.config.toml` | 両方 | Codex の GitHub セッション用プロファイル（`GH_TOKEN` だけ渡す、通信先の制限） |
+| `.codex/aws.config.toml` | 両方 | Codex の AWS セッション用プロファイル（`AWS_*` だけ渡す、通信先の制限、昇格の確認なし） |
+| `.codex/gh.config.toml` | 両方 | Codex の GitHub セッション用プロファイル（GitHub の認証と git 用の環境変数だけ渡す、通信先の制限、昇格の確認なし） |
 | `.codex/config.toml.example` | 両方 | `~/.codex/config.toml` のテンプレート（権限プロファイル `secure`、環境変数、MCP）。リンクしない |
 | `.local/bin/codex-aws` | 両方 | AWS の資格情報を渡して Codex を起動するラッパー |
 | `.local/bin/codex-gh` | 両方 | GitHub の資格情報を渡して Codex を起動するラッパー |
 | `.gemini/antigravity-cli/managed-settings.json` | 両方 | Antigravity CLI に強制する設定（sandbox、読み取り拒否） |
+| `.gemini/antigravity-cli/settings-aws.json` | 両方 | Antigravity の AWS セッションだけに足す設定（通信先の許可） |
+| `.gemini/antigravity-cli/settings-gh.json` | 両方 | Antigravity の GitHub セッションだけに足す設定（通信先の許可） |
 | `.gemini/config/AGENTS.md` | 両方 | Antigravity 全体への指示（役割分担、`handoff.md` での引き継ぎ、承認ルール） |
 | `.gemini/config/mcp_config.json` | 両方 | Antigravity の MCP サーバー設定（AWS Knowledge MCP Server） |
 | `.local/bin/agy-safe` | 両方 | 上の設定をマージし、認証情報なし・sandbox ありで Antigravity CLI を起動するラッパー |
+| `.local/bin/agy-aws` | 両方 | AWS の資格情報を渡して Antigravity CLI を起動するラッパー |
+| `.local/bin/agy-gh` | 両方 | GitHub の資格情報を渡して Antigravity CLI を起動するラッパー |
 
 `symbolic-link.sh` は macOS 用の `.zshrc` / `.zprofile` も含めて全部リンクする。
 Ubuntu では zsh を使わない限り読まれないので実害はない。
@@ -78,7 +82,7 @@ sandbox からも読めるよう、`.claude/settings.json` の `allowRead` に�
 | `jedi-language-server` | coc-jedi が起動する Python LSP |
 | `black` `isort` `flake8` | ale の fixer と coc-diagnostic の formatter |
 | `fzf` `rg` `bat` `fd` | fzf-preview.vim のファイル検索とプレビュー |
-| `jq` | 1.6 以降。`agy-safe` が Antigravity CLI の設定をマージする |
+| `jq` | 1.6 以降。`agy-*` が Antigravity CLI の設定をマージする |
 
 Ubuntu では `bat` が `batcat`、`fd` が `fdfind` という名前で入るため、
 `~/.local/bin` にリンクを張る必要がある（Playbook が実施済み）。
@@ -152,8 +156,8 @@ Ubuntu では `.bash_aliases` を `.profile`（ログインシェル）と `.bas
 - ラッパーは起動前に既存の AWS / GitHub の認証関連の環境変数を削除する。
 - `settings-aws.json` と `settings-gh.json` は `--settings` で読み込む。Claude から認証情報の値を直接読めないよう、`mask` を指定している。
   ただし、認証情報は `claude` プロセスの環境変数には存在する。
-- 通常のセッションでは、sandbox 内のコマンドを確認なしで実行する（`autoAllowBashIfSandboxed`）。
-  AWS / GitHub のセッションでは、`settings-aws.json` / `settings-gh.json` で確認ありに戻している。
+- どのセッションでも、sandbox 内のコマンドは確認なしで実行する（`autoAllowBashIfSandboxed`）。
+  AWS / GitHub のセッションでは `allowUnsandboxedCommands: false` で、sandbox の外でのコマンド実行を禁止している。
 - 通信先は sandbox の `allowedDomains` で制限している。AWS は `*.amazonaws.com` と `*.api.aws`、GitHub は `github.com` と `api.github.com` だけ。
 - AWS の資格情報には期限がある。期限が切れたら、セッションを起動し直す。SSO のプロファイルでは、先に `aws sso login --profile <profile>` を実行する。
 - `claude-aws` の最初の引数は必ずプロファイル名として扱われる。Claude へ渡す引数は `--` の後に書く。
@@ -207,8 +211,9 @@ $ cp ~/dotfiles/.codex/config.toml.example ~/.codex/config.toml
 
 - Codex には `mask` に当たる機能がない。渡した資格情報は、エージェントが `env` などで読める。
   権限を絞った短命な資格情報を使う。
-- `config.toml` の `approval_policy = "on-request"` で、sandbox 内のコマンドは確認なしで実行する。
-  AWS / GitHub のプロファイルも同じ設定を引き継ぐ（全コマンドを確認する `untrusted` は廃止された）。
+- `config.toml` の `approval_policy = "on-request"` で、sandbox 内のコマンドは確認なしで実行する（全コマンドを確認する `untrusted` は廃止された）。
+  AWS / GitHub のプロファイルは `approval_policy = "never"` にしている。sandbox 内のコマンドは確認なしで実行し、sandbox の外への昇格は確認も出さずに拒否する。
+- `gh` は `~/.config/gh` を読めないと起動に失敗する。`codex-gh` は `GH_CONFIG_DIR` を存在しないフォルダに向け、`gh` が `GH_TOKEN` だけで動くようにしている。
 - 子プロセスには `shell_environment_policy.filters` で許可した変数だけを渡す。
 - 通信先の制限は `features.network_proxy`（experimental）で行う。プロキシは TLS を終端して検査する。
 
@@ -223,7 +228,7 @@ $ codex sandbox -p aws -- curl -sS -o /dev/null -w '%{http_code}\n' https://exam
 
 Google Antigravity は CLI（`agy`）だけを対象にする。IDE とアプリは設定を UI でしか持たないので、このリポジトリでは管理しない。
 
-`symbolic-link.sh` が `.gemini/antigravity-cli/managed-settings.json` を `~/.gemini/antigravity-cli/` へ、`.gemini/config/AGENTS.md` と `.gemini/config/mcp_config.json` を `~/.gemini/config/` へ、`.local/bin/agy-safe` を `~/.local/bin/` へリンクする。
+`symbolic-link.sh` が `.gemini/antigravity-cli/managed-settings.json` と `settings-aws.json` / `settings-gh.json` を `~/.gemini/antigravity-cli/` へ、`.gemini/config/AGENTS.md` と `.gemini/config/mcp_config.json` を `~/.gemini/config/` へ、`.local/bin/agy-*` を `~/.local/bin/` へリンクする。
 `~/.gemini` は Claude Code から読めないようにしている（`.codex` と同じく、リポジトリの `.gemini/` は読める）。
 
 ### 導入
@@ -272,7 +277,7 @@ $ git diff
 
 `~/.gemini/antigravity-cli/settings.json` は CLI が起動時に自分の形式で書き直し、ファイルごと置き換える。
 シンボリックリンクにすると通常のファイルに置き換わってしまうため、リンクしない。
-代わりに `agy-safe` が起動のたびに、`managed-settings.json` を jq で `settings.json` へマージする。
+代わりに `agy-safe` / `agy-aws` / `agy-gh` が起動のたびに、`managed-settings.json` を jq で `settings.json` へマージする。
 
 - `managed-settings.json` に書いたキーは毎回この値で上書きする。
 - `permissions.deny` は、`managed-settings.json` の内容で置き換える。CLI から足した `deny` は次の起動で消える。
@@ -281,21 +286,43 @@ $ git diff
 - ルール中の `~/` は `$HOME` に展開する。
   sandbox は相対パスの `read_file(...)` を受け付けず、全コマンドが失敗するので、相対パスは書かない。
 
+`agy-aws` / `agy-gh` は、さらに `settings-aws.json` / `settings-gh.json` の設定（通信先の許可ルールと `agentMode`）をマージ後の `settings.json` にメモリ上で足し合わせ、`--settings` で渡す。
+`--settings` の設定はそのセッションだけに適用され、`settings.json` には保存されない。
+`--settings` が `permissions` を丸ごと置き換えても困らないよう、`settings.json` の `deny` / `allow` / `ask` と足し合わせた `permissions` を渡す。
+`--settings` はほかのプロセスから見えるコマンドライン引数なので、`settings.json` のほかのキーは渡さない（`agy` が `settings.json` から読む）。
+`settings.json` の `command(...)` の許可ルールは、そのセッションだけ `allow` から外して `ask` に移す（理由は下の「Claude Code / Codex との違い」）。
+
 ### 起動方法
 
 | コマンド | 用途 | 資格情報 |
 |---|---|---|
 | `agy-safe` | 通常のセッション | 渡さない（AWS / GitHub / `GOOGLE_APPLICATION_CREDENTIALS` を削除して `agy --sandbox` で起動） |
+| `agy-aws <profile> -- <args>` | AWS 資格情報が必要なセッション | `aws configure export-credentials` で取得 |
+| `agy-gh [--use-gh-token] -- <args>` | GitHub 資格情報が必要なセッション | 既定は fine-grained PAT を入力。`--use-gh-token` なら `gh auth token` |
 
 macOS の `.zshrc` と Ubuntu の `.bash_aliases` では `alias agy='agy-safe'` を設定している。
 `agy update` などのサブコマンドはラッパーを通さず `command agy update` で実行する。
 
 ### Claude Code / Codex との違い
 
-- 設定ファイルを切り替えるフラグ（`--settings` / `--profile`）がないため、`agy-aws` / `agy-gh` は用意していない。
-  共有の `settings.json` を書き換えると、同時に起動したセッションと衝突する。
+- AWS / GitHub 用の通信先の許可は、`--settings` でそのセッションだけに適用する。共有の `settings.json` には書かないので、同時に起動したセッションには影響しない。
 - 環境変数の mask やフィルタの機能がない。ラッパーで削除した変数以外は、そのまま子プロセスに渡る。
+  そのため `agy-gh` は `codex-gh` と同じく、既定で権限を絞った fine-grained PAT を入力させる。
+- `gh` は `~/.config/gh` を読めないと起動に失敗する。`agy-gh` は `GH_CONFIG_DIR` を存在しないフォルダに向け、`gh` が `GH_TOKEN` だけで動くようにしている。
 - sandbox は既定で通信を許さない。許可するドメインは `permissions.allow` に `read_url(<domain>)` で足す。
+  `read_url(<domain>)` はサブドメインにも一致するので、AWS は `*.` を付けずに `amazonaws.com` と `api.aws` を指定している。
+- `toolPermission: "proceed-in-sandbox"` で、sandbox 内のコマンドは確認なしで実行する。AWS / GitHub のセッションも同じ設定を引き継ぐ。
+- sandbox の外での実行を確認なしで拒否する手段が、個人アカウントにはない（`unsandboxed(...)` のルールはビジネスとエンタープライズのアカウントだけで有効）。
+  エージェントは sandbox の外での実行を要求できる。`agy-aws` / `agy-gh` では、確認なしで実行される経路を次のように止めている。
+  - auto モードでは確認なしで実行されることがある。v1.5.7 以降は `agentMode` がないと auto で起動するので、`settings-aws.json` / `settings-gh.json` で `"agentMode": ""`（default モード）にしている。
+  - `--mode auto` と `--dangerously-skip-permissions`、ラッパーが付ける `--sandbox` / `--settings` は、資格情報を取得する前にエラーにする。`agy` と同じく、`--` かオプションでない最初の引数で検査を終える。
+  - `--remote-agent` もエラーにする。Remote Agent はリモート側の権限設定で動き、ここで渡す設定が効かない。
+  - 検査はオプションの一覧を `agy` 1.5.28 に合わせている。一覧にないオプションはエラーにするので、`agy` にオプションが増えたら一覧を足す。
+  - `command(...)` の許可ルールに一致するコマンドは、sandbox の外でも確認なしで実行される。`settings.json`（Global スコープ）の許可ルールは、そのセッションだけ `ask` に移すので、そのコマンドは sandbox 内でも確認が出る。
+    Project / Shared スコープの許可ルールは移さない。`/permissions` でそこに `command(...)` を足していると、そのコマンドは sandbox の外でも確認なしで実行されることがある。
+- 対話モードでは、上の Project / Shared スコープの場合を除き、sandbox の外での実行に確認が出る。資格情報を渡したセッションでは「No」で断る。
+  セッション中に Shift+Tab や `/config` で auto モードに切り替えることは止められないので、切り替えない。
+- `-p` では確認の画面が出ず、確認が要る操作は拒否される。拒否されても、終了コードは 0 になる。
 - 既定でブロックされるのは `~/.ssh` と `.env` だけなので、`~/.aws` などは `permissions.deny` の `read_file(...)` で拒否している。
 - macOS の sandbox プロファイルは `(allow default)` から始まる拒否リスト型だという報告がある。Claude Code の sandbox ほど強い隔離だとは考えない。
 

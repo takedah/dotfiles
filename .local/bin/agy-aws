@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROFILE="${AGY_AWS_PROFILE:-default}"
+
+if [[ $# -gt 0 && "${1:-}" != "--" ]]; then
+  PROFILE="$1"
+  shift
+fi
+if [[ "${1:-}" == "--" ]]; then
+  shift
+fi
+
+# Antigravity has no rule that denies commands outside the sandbox for personal
+# accounts: such requests prompt for approval, and auto mode may run them
+# without asking. Refuse the options that would run them without a prompt, and
+# the options this wrapper sets itself, before any credentials are resolved.
+refuse_option() {
+  echo "error: ${1}" >&2
+  exit 2
+}
+# agy parses options like Go's flag package: one or two dashes, an optional
+# =value, and parsing stops at "--" or at the first argument that is not an
+# option. Options that take a value take the next argument unless they are
+# written as -name=value. The lists match agy 1.5.28; an option missing from
+# them is refused, so update them when agy adds options.
+check_agy_options() {
+  local arg name value
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
+    shift
+    if [[ "$arg" == "--" || "$arg" == "-" || "$arg" != -* ]]; then
+      return 0
+    fi
+    name="${arg#-}"
+    name="${name#-}"
+    value=""
+    case "$name" in
+      *=*)
+        value="${name#*=}"
+        name="${name%%=*}"
+        ;;
+    esac
+    case "$name" in
+      sandbox | settings)
+        refuse_option "--${name} is set by this wrapper and cannot be given again"
+        ;;
+      dangerously-skip-permissions)
+        refuse_option "--dangerously-skip-permissions is not allowed in this session"
+        ;;
+      remote-agent)
+        # Remote agents use the permissions of the remote side, not these.
+        refuse_option "--remote-agent is not allowed in this session"
+        ;;
+      h | help | c | continue | new-project | remote-control | disable-slash-commands) ;;
+      add-dir | agent | conversation | effort | i | input-format | json-schema | log-file | \
+        mode | model | output-format | p | print | print-timeout | project | prompt | \
+        prompt-interactive | r | resume)
+        if [[ "$arg" != *=* ]]; then
+          [[ $# -gt 0 ]] || return 0
+          value="$1"
+          shift
+        fi
+        if [[ "$name" == "mode" && "$value" == "auto" ]]; then
+          refuse_option "--mode auto is not allowed in this session"
+        fi
+        ;;
+      *)
+        refuse_option "unknown option ${arg%%=*}; update check_agy_options if agy added it"
+        ;;
+    esac
+  done
+}
+check_agy_options "$@"
+
+command -v aws >/dev/null 2>&1 || {
+  echo "error: aws CLI not found in PATH" >&2
+  exit 127
+}
+command -v jq >/dev/null 2>&1 || {
+  echo "error: jq not found in PATH" >&2
+  exit 127
+}
+AGY_BIN="$(command -v agy || true)"
+if [[ -z "$AGY_BIN" ]]; then
+  echo "error: agy command not found in PATH" >&2
+  exit 127
+fi
+
+# Do not accidentally carry GitHub/Google Cloud credentials into an AWS-only session.
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN 2>/dev/null || true
+unset GOOGLE_APPLICATION_CREDENTIALS 2>/dev/null || true
+
+# Remove pre-existing AWS credential sources before loading the chosen profile.
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN 2>/dev/null || true
+unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_SHARED_CREDENTIALS_FILE AWS_CONFIG_FILE 2>/dev/null || true
+unset AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_ROLE_SESSION_NAME 2>/dev/null || true
+unset AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI 2>/dev/null || true
+unset AWS_CONTAINER_AUTHORIZATION_TOKEN AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE 2>/dev/null || true
+# The chosen profile may have no region; do not keep the parent's one.
+unset AWS_REGION AWS_DEFAULT_REGION 2>/dev/null || true
+
+SETTINGS_DIR="$HOME/.gemini/antigravity-cli"
+SETTINGS_FILE="$SETTINGS_DIR/settings.json"
+MANAGED_FILE="$SETTINGS_DIR/managed-settings.json"
+SESSION_FILE="$SETTINGS_DIR/settings-aws.json"
+for f in "$MANAGED_FILE" "$SESSION_FILE"; do
+  if [[ ! -r "$f" ]]; then
+    echo "error: ${f} not found or not readable" >&2
+    exit 1
+  fi
+done
+
+# Merge the managed keys into settings.json in the same way as agy-safe.
+# The session-only rules below are not written here.
+mkdir -p "$SETTINGS_DIR"
+[[ -s "$SETTINGS_FILE" ]] || echo '{}' >"$SETTINGS_FILE"
+TMP_FILE="$(mktemp "$SETTINGS_FILE.XXXXXX")"
+trap 'rm -f "$TMP_FILE"' EXIT
+if ! jq -s --arg home "$HOME" '
+  (.[1] | walk(if type == "string" then sub("\\(~/"; "(" + $home + "/") else . end)) as $m
+  | (.[0] * ($m | del(.permissions)))
+  | .permissions = reduce ("allow", "ask") as $k (.permissions // {};
+      if $m.permissions[$k] then .[$k] = ((.[$k] // []) + $m.permissions[$k] | unique) else . end)
+  | .permissions.deny = ($m.permissions.deny // [])
+' "$SETTINGS_FILE" "$MANAGED_FILE" >"$TMP_FILE"; then
+  echo "error: could not merge ${MANAGED_FILE} into ${SETTINGS_FILE}" >&2
+  exit 1
+fi
+chmod 600 "$TMP_FILE"
+mv "$TMP_FILE" "$SETTINGS_FILE"
+trap - EXIT
+
+# Pass the session settings with --settings, which applies them to this session
+# only and never saves them. Pass the merged permissions so the deny rules and
+# existing allow/ask rules are kept even if --settings replaces the permissions
+# object as a whole. Do not copy the other keys of settings.json: --settings is
+# a command-line argument that other processes can see, and agy reads
+# settings.json itself.
+# A command(...) allow rule also lets the command run outside the sandbox
+# without a prompt, so move those rules to ask for this session. Ask wins over
+# allow, so this holds whether --settings replaces or merges the rules.
+if ! SESSION_SETTINGS="$(jq -cs --arg home "$HOME" '
+  (.[1] | walk(if type == "string" then sub("\\(~/"; "(" + $home + "/") else . end)) as $s
+  | (reduce ("allow", "ask", "deny") as $k (.[0].permissions // {};
+      if $s.permissions[$k] then .[$k] = ((.[$k] // []) + $s.permissions[$k] | unique) else . end)) as $p
+  | [($p.allow // [])[] | select(startswith("command("))] as $cmd
+  | ($s | del(.permissions)) + {permissions: (
+      $p
+      | .allow = ((.allow // []) - $cmd)
+      | if ($cmd | length) > 0 then .ask = ((.ask // []) + $cmd | unique) else . end)}
+' "$SETTINGS_FILE" "$SESSION_FILE")"; then
+  echo "error: could not merge ${SESSION_FILE} into the session settings" >&2
+  exit 1
+fi
+
+# Resolve credentials OUTSIDE Antigravity. AWS CLI may source these from SSO,
+# AssumeRole, login credentials, credential_process, or a credentials file.
+if ! CREDENTIAL_EXPORTS="$(aws configure export-credentials --profile "$PROFILE" --format env)"; then
+  echo "error: could not export credentials for AWS profile '${PROFILE}'." >&2
+  echo "If this is an SSO profile, run: aws sso login --profile '${PROFILE}'" >&2
+  exit 1
+fi
+
+# Output is generated by the trusted AWS CLI in shell export format.
+eval "$CREDENTIAL_EXPORTS"
+unset CREDENTIAL_EXPORTS
+
+# Export region separately so sandboxed AWS commands do not need ~/.aws/config.
+REGION="$(aws configure get region --profile "$PROFILE" 2>/dev/null || true)"
+if [[ -n "$REGION" ]]; then
+  export AWS_REGION="$REGION"
+  export AWS_DEFAULT_REGION="$REGION"
+fi
+unset REGION
+
+# Avoid making the profile name a second credential/config lookup path inside Antigravity.
+unset AWS_PROFILE AWS_DEFAULT_PROFILE
+
+exec "$AGY_BIN" --sandbox --settings "$SESSION_SETTINGS" "$@"

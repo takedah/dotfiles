@@ -1,3 +1,4 @@
+approval_policy = "never"
 default_permissions = "gh"
 
 [features]
@@ -29,3 +30,4 @@ ignore_default_excludes = true
 "GH_TOKEN" = "include"
 "GIT_CONFIG_*" = "include"
 "GIT_TERMINAL_PROMPT" = "include"
+"GH_CONFIG_DIR" = "include"

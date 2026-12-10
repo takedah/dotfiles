@@ -66,4 +66,9 @@ export GIT_CONFIG_KEY_3="url.https://github.com/.insteadOf"
 export GIT_CONFIG_VALUE_3="ssh://git@github.com/"
 export GIT_TERMINAL_PROMPT=0
 
+# gh exits if it cannot read ~/.config/gh, which the Codex sandbox blocks.
+# Point it at a directory that does not exist so it runs on GH_TOKEN alone.
+# Set this after `gh auth token` above, which needs the real config.
+export GH_CONFIG_DIR="/nonexistent/codex-gh"
+
 exec "$CODEX_BIN" --profile gh "$@"

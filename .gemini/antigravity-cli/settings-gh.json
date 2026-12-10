@@ -1,0 +1,10 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/settings.json",
+  "agentMode": "",
+  "permissions": {
+    "allow": [
+      "read_url(github.com)",
+      "read_url(api.github.com)"
+    ]
+  }
+}
