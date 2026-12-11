@@ -9,7 +9,7 @@ extends = "secure"
 
 [permissions.gh.network]
 enabled = true
-mode = "limited"
+mode = "full"
 
 [permissions.gh.network.domains]
 "github.com" = "allow"

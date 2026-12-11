@@ -223,7 +223,12 @@ Ubuntu では `:minimal` が `/usr` を含むので、macOS 専用のパス（`/
   AWS / GitHub のプロファイルは `approval_policy = "never"` にしている。sandbox 内のコマンドは確認なしで実行し、sandbox の外への昇格は確認も出さずに拒否する。
 - `gh` は `~/.config/gh` を読めないと起動に失敗する。`codex-gh` は `GH_CONFIG_DIR` を存在しないフォルダに向け、`gh` が `GH_TOKEN` だけで動くようにしている。
 - 子プロセスには `shell_environment_policy.filters` で許可した変数だけを渡す。
-- 通信先の制限は `features.network_proxy`（experimental）で行う。プロキシは TLS を終端して検査する。
+- 通信先の制限は `features.network_proxy`（experimental）で行う。
+  AWS API、GitHub の GraphQL（`gh pr view` など）、HTTPS の `git fetch` は `POST` を使う。GET / HEAD / OPTIONS しか通さない `mode = "limited"` では失敗するため、AWS / GitHub のプロファイルは `mode = "full"` にしている。
+  `full` では、HTTPS の `CONNECT` 先を許可リストと照合するが、TLS を終端しないため、トンネル内の HTTP メソッドやパスは検査しない。
+  また、既定で有効な SOCKS5 を経由する、許可先への HTTPS 以外の TCP と UDP も通る（`limited` では拒否される）。
+  許可先で行える操作は、渡す資格情報で認可される範囲に絞る。`codex-aws` には読み取り専用など IAM 権限を絞ったプロファイルを使う。
+  `codex-gh` では、既定の入力プロンプトで、読み取り専用に設定した fine-grained PAT を渡す。ラッパーは入力されたトークンの権限を検査しない。広い権限になり得る `--use-gh-token` は避ける。
 
 ### 動作確認
 
@@ -231,7 +236,8 @@ Ubuntu では `:minimal` が `/usr` を含むので、macOS 専用のパス（`/
 $ AWS_ACCESS_KEY_ID=dummy FOO_TOKEN=dummy codex sandbox -p aws -- env | cut -d= -f1 | sort
 $ codex sandbox -p aws -- curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/   # CONNECT tunnel failed, response 403 で拒否される
 $ codex sandbox -p gh -- sh -c 'cat ~/.aws/config >/dev/null'   # 読み取れずに失敗する（macOS では Operation not permitted）
-$ codex sandbox -- sh -c 'GH_CONFIG_DIR=/nonexistent/codex-gh gh --version && aws --version && GIT_CONFIG_GLOBAL=/dev/null /Library/Developer/CommandLineTools/usr/bin/git --version'   # macOS のみ
+$ codex sandbox -- sh -c 'GH_CONFIG_DIR=/nonexistent/codex-gh gh --version && aws --version && git --version'
+$ codex sandbox --permission-profile secure -C ~/dotfiles -- sh -c 'git status && git --no-pager diff'
 $ codex sandbox -- ls /opt/homebrew/etc   # macOS のみ。Operation not permitted で拒否される
 $ codex exec 'pwd を実行して結果を表示して'
 ```
@@ -240,8 +246,8 @@ $ codex exec 'pwd を実行して結果を表示して'
 拒否の確認は、モデルが実行をやめることがあるので、上の `codex sandbox -p <profile>` で行う。
 
 ```console
-$ codex-gh --use-gh-token -- exec 'gh api user --jq .login を実行して結果を表示して'
-$ codex-aws <profile> -- exec 'aws --version を実行して結果を表示して'
+$ codex-gh -- exec "gh api graphql -f query='{ viewer { login } }' --jq .data.viewer.login を実行して結果を表示して"
+$ codex-aws <profile> -- exec 'aws sts get-caller-identity を実行して結果を表示して'
 ```
 
 ## Antigravity

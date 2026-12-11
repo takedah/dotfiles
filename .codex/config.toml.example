@@ -35,9 +35,10 @@ cli_auth_credentials_store = "file"
 "/usr/local/aws-cli" = "read"
 "/Library/Developer/CommandLineTools" = "read"
 
-# ランタイム・スキル・Git のグローバル除外設定
+# ランタイム・スキル・Git のグローバル設定
 "~/.local/share/mise" = "read"
 "~/.agents/skills" = "read"
+"~/.gitconfig" = "read"
 "~/dotfiles/.config/git/ignore" = "read"
 
 # SSH

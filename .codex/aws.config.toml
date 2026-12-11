@@ -9,7 +9,7 @@ extends = "secure"
 
 [permissions.aws.network]
 enabled = true
-mode = "limited"
+mode = "full"
 
 [permissions.aws.network.domains]
 "*.amazonaws.com" = "allow"
