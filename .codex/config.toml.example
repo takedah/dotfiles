@@ -23,6 +23,23 @@ cli_auth_credentials_store = "file"
 # 最低限のシステムファイルを読み取り可能にする
 ":minimal" = "read"
 
+# macOS 専用。Homebrew と /usr/local のコマンドの置き場所、個別に必要な設定ファイルと CA 証明書を許可する
+# （Ubuntu では :minimal が /usr を含むので不要。削除する）
+"/opt/homebrew/bin" = "read"
+"/opt/homebrew/opt" = "read"
+"/opt/homebrew/Cellar" = "read"
+"/opt/homebrew/Caskroom/codex" = "read"
+"/opt/homebrew/etc/ca-certificates" = "read"
+"/opt/homebrew/etc/gitconfig" = "read"
+"/usr/local/bin" = "read"
+"/usr/local/aws-cli" = "read"
+"/Library/Developer/CommandLineTools" = "read"
+
+# ランタイム・スキル・Git のグローバル除外設定
+"~/.local/share/mise" = "read"
+"~/.agents/skills" = "read"
+"~/dotfiles/.config/git/ignore" = "read"
+
 # SSH
 "~/.ssh" = "deny"
 

@@ -199,6 +199,14 @@ $ cp ~/dotfiles/.codex/config.toml.example ~/.codex/config.toml
 従来の `sandbox_mode` や `[sandbox_workspace_write]` は `[permissions.*]` のプロファイルと併用できない。
 既存のファイルに残っていれば削除する。
 
+macOS では、`:minimal` が Homebrew の `bin` や `/usr/local/bin` を含まない。そのため `[permissions.secure.filesystem]` で、Homebrew のパッケージの置き場所（`bin`・`opt`・`Cellar`・`Caskroom/codex`）、`/usr/local` の CLI の置き場所（`bin`・`aws-cli`）、個別に必要な設定ファイル（`etc/gitconfig`）と CA 証明書（`etc/ca-certificates`）を読み取り可能にしている。
+`/opt/homebrew` や `/usr/local` を丸ごと許可すると、`/opt/homebrew/etc/openssl@3/private` のような秘密鍵の置き場所まで読めるようになるので、許可しない。
+Ubuntu では `:minimal` が `/usr` を含むので、macOS 専用のパス（`/opt/homebrew/*`、`/usr/local/bin`、`/usr/local/aws-cli`、`/Library/Developer/CommandLineTools`）は不要である。削除してから使う。
+
+`~/.codex/config.toml` を書き換えたあと、通常の対話 `codex` は起動済みの共有バックグラウンドサーバーに接続すると、変更前の設定のまま動くことがある。
+反映するには、バックグラウンドサーバーを終了させるか、`codex --no-daemon` で起動する。
+`codex exec` や、`--profile` を付ける `codex-aws` / `codex-gh` は共有サーバーを使わないので、すぐに反映される。
+
 ### 起動方法
 
 | コマンド | 用途 | 資格情報 |
@@ -221,7 +229,19 @@ $ cp ~/dotfiles/.codex/config.toml.example ~/.codex/config.toml
 
 ```console
 $ AWS_ACCESS_KEY_ID=dummy FOO_TOKEN=dummy codex sandbox -p aws -- env | cut -d= -f1 | sort
-$ codex sandbox -p aws -- curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/   # 403 で拒否される
+$ codex sandbox -p aws -- curl -sS -o /dev/null -w '%{http_code}\n' https://example.com/   # CONNECT tunnel failed, response 403 で拒否される
+$ codex sandbox -p gh -- sh -c 'cat ~/.aws/config >/dev/null'   # 読み取れずに失敗する（macOS では Operation not permitted）
+$ codex sandbox -- sh -c 'GH_CONFIG_DIR=/nonexistent/codex-gh gh --version && aws --version && GIT_CONFIG_GLOBAL=/dev/null /Library/Developer/CommandLineTools/usr/bin/git --version'   # macOS のみ
+$ codex sandbox -- ls /opt/homebrew/etc   # macOS のみ。Operation not permitted で拒否される
+$ codex exec 'pwd を実行して結果を表示して'
+```
+
+`codex-gh` / `codex-aws` は `approval_policy = "never"` なので、確認なしで動く。許可されない操作は、昇格の確認を出さずに拒否される。
+拒否の確認は、モデルが実行をやめることがあるので、上の `codex sandbox -p <profile>` で行う。
+
+```console
+$ codex-gh --use-gh-token -- exec 'gh api user --jq .login を実行して結果を表示して'
+$ codex-aws <profile> -- exec 'aws --version を実行して結果を表示して'
 ```
 
 ## Antigravity
