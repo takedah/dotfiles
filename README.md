@@ -122,8 +122,8 @@ Neovim の provider と yarn は mise の default packages
 バージョンを変えるときは `mise use --global python@x.y.z` でよい。
 リンク先のリポジトリのファイルが書き換わるので、そのままコミットする。
 
-最後に `nvim` を対話的に起動する。vim-plug が入っていれば `:PlugInstall`、
-その後 `g:coc_global_extensions` の拡張が非同期で入る。
+最後に `nvim` を対話的に起動する。vim-plug が入っていれば `:PlugInstall` を実行する。
+その後、`g:coc_global_extensions` の拡張が非同期で入る。
 `:checkhealth` で `python3` と `node` が OK、`ruby` / `perl` が
 disabled になっていれば想定どおり。
 
@@ -166,7 +166,7 @@ Ubuntu では `.bash_aliases` を `.profile`（ログインシェル）と `.bas
   権限を絞りたいときは、`--prompt-pat` で fine-grained PAT を入力する。
 - `GH_TOKEN` は mask されているので、Claude は `gh` で GitHub の API を使えるが、`git push` のように認証の要る git の操作はできない。git の操作はユーザーが自分のターミナルで行い、API の操作だけを Claude に任せる。
 - `gh` は `~/.config/gh` を読めないと起動に失敗する。ラッパーは `GH_CONFIG_DIR` を存在しないフォルダに向け、`gh` が `GH_TOKEN` だけで動くようにしている。
-- ラッパーは `--append-system-prompt` で起動方法を Claude に伝える。`CLAUDE.md` はそれを見て、認証情報が必要な作業を止めるかを判断する。
+- ラッパーは `--append-system-prompt` で起動方法を Claude に伝える。Claude は `CLAUDE.md` の指示に従い、それを見て認証情報が必要な作業を止めるかを判断する。
   `--system-prompt-snapshot off` を付けているので、別のラッパーで resume しても、いま起動したラッパーの内容が使われる。
 
 ## Codex
@@ -177,7 +177,7 @@ Claude Code と同じく、AWS と GitHub の資格情報はラッパーで起�
 `~/.codex` 本体は Claude Code から読めないが、リポジトリの `.codex/` は読める。
 `settings.json` の禁止規則を `//Users/*/.codex/**` にして、ホーム直下の `~/.codex` だけを対象にしている。
 `~/.codex/config.toml` は Codex が自動で書き換えるため、リンクしない。代わりに、リポジトリにはテンプレートの `.codex/config.toml.example` を置く。
-プロファイルは `config.toml` で定義した権限プロファイル `secure` を `extends` で引き継ぐ。
+`aws.config.toml` と `gh.config.toml` のプロファイルは、`config.toml` で定義した権限プロファイル `secure` を `extends` で引き継ぐ。
 
 ### 導入
 
@@ -203,7 +203,7 @@ macOS では、`:minimal` が Homebrew の `bin` や `/usr/local/bin` を含ま�
 `/opt/homebrew` や `/usr/local` を丸ごと許可すると、`/opt/homebrew/etc/openssl@3/private` のような秘密鍵の置き場所まで読めるようになるので、許可しない。
 Ubuntu では `:minimal` が `/usr` を含むので、macOS 専用のパス（`/opt/homebrew/*`、`/usr/local/bin`、`/usr/local/aws-cli`、`/Library/Developer/CommandLineTools`）は不要である。削除してから使う。
 
-`~/.codex/config.toml` を書き換えたあと、通常の対話 `codex` は起動済みの共有バックグラウンドサーバーに接続すると、変更前の設定のまま動くことがある。
+`~/.codex/config.toml` を書き換えたあと、通常の対話 `codex` が起動済みの共有バックグラウンドサーバーに接続すると、変更前の設定のまま動くことがある。
 反映するには、バックグラウンドサーバーを終了させるか、`codex --no-daemon` で起動する。
 `codex exec` や、`--profile` を付ける `codex-aws` / `codex-gh` は共有サーバーを使わないので、すぐに反映される。
 
@@ -242,7 +242,7 @@ $ codex sandbox -- ls /opt/homebrew/etc   # macOS のみ。Operation not permitt
 $ codex exec 'pwd を実行して結果を表示して'
 ```
 
-`codex-gh` / `codex-aws` は `approval_policy = "never"` なので、確認なしで動く。許可されない操作は、昇格の確認を出さずに拒否される。
+`codex-gh` / `codex-aws` は `approval_policy = "never"` なので、確認なしで動く。許可されない操作は昇格の確認を出さずに拒否される。
 拒否の確認は、モデルが実行をやめることがあるので、上の `codex sandbox -p <profile>` で行う。
 
 ```console
