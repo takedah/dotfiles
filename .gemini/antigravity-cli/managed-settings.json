@@ -2,8 +2,19 @@
   "$schema": "https://antigravity.google/schemas/v1/settings.json",
   "enableTerminalSandbox": true,
   "toolPermission": "proceed-in-sandbox",
+  "agentMode": "accept-edits",
   "allowNonWorkspaceAccess": false,
   "permissions": {
+    "ask": [
+      "command(git add)",
+      "command(git commit)",
+      "command(git push)",
+      "command(git reset)",
+      "command(git restore)",
+      "command(git checkout)",
+      "command(git clean)",
+      "command(git stash)"
+    ],
     "deny": [
       "read_file(~/.ssh)",
       "read_file(~/.aws)",

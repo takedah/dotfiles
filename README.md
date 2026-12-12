@@ -36,11 +36,11 @@ Ubuntu 側は [takedah/ubuntu_playbooks](https://github.com/takedah/ubuntu_playb
 | `.default-npm-packages` | 両方 | Node.js を入れたときに自動で入るパッケージ |
 | `.editorconfig` | 両方 | 言語ごとのインデント幅 |
 | `.flake8` | 両方 | black に合わせた flake8 設定（max-line-length 88） |
-| `.claude/settings.json` | 両方 | Claude Code の通常セッションの設定（読み取り拒否、sandbox） |
+| `.claude/managed-settings.json` | 両方 | Claude Code に強制する設定（読み取り拒否、sandbox、編集の自動承認、git 操作の確認） |
 | `.claude/settings-aws.json` | 両方 | AWS セッション用の追加設定（`AWS_*` の mask、通信先の制限、sandbox 外の実行禁止） |
 | `.claude/settings-gh.json` | 両方 | GitHub セッション用の追加設定（`GH_TOKEN` の mask、通信先の制限、sandbox 外の実行禁止） |
-| `.claude/CLAUDE.md` | 両方 | Claude Code 全体への指示（役割分担、認証情報が必要な作業の扱い、変更時の承認ルール） |
-| `.local/bin/claude-safe` | 両方 | Claude Code を認証情報なしで起動するラッパー |
+| `.claude/CLAUDE.md` | 両方 | Claude Code 全体への指示（役割分担、認証情報が必要な作業の扱い、ファイル編集と Git 操作の承認ルール） |
+| `.local/bin/claude-safe` | 両方 | 上の設定をマージし、Claude Code を認証情報なしで起動するラッパー |
 | `.local/bin/claude-aws` | 両方 | AWS の資格情報を渡して Claude Code を起動するラッパー |
 | `.local/bin/claude-gh` | 両方 | GitHub の資格情報を渡して Claude Code を起動するラッパー |
 | `.codex/AGENTS.md` | 両方 | Codex 全体への指示（役割分担、レビューの進め方、認証情報・承認ルール） |
@@ -49,7 +49,7 @@ Ubuntu 側は [takedah/ubuntu_playbooks](https://github.com/takedah/ubuntu_playb
 | `.codex/config.toml.example` | 両方 | `~/.codex/config.toml` のテンプレート（権限プロファイル `secure`、環境変数、MCP）。リンクしない |
 | `.local/bin/codex-aws` | 両方 | AWS の資格情報を渡して Codex を起動するラッパー |
 | `.local/bin/codex-gh` | 両方 | GitHub の資格情報を渡して Codex を起動するラッパー |
-| `.gemini/antigravity-cli/managed-settings.json` | 両方 | Antigravity CLI に強制する設定（sandbox、読み取り拒否） |
+| `.gemini/antigravity-cli/managed-settings.json` | 両方 | Antigravity CLI に強制する設定（sandbox、読み取り拒否、編集の自動承認、git 操作の確認） |
 | `.gemini/antigravity-cli/settings-aws.json` | 両方 | Antigravity の AWS セッションだけに足す設定（通信先の許可） |
 | `.gemini/antigravity-cli/settings-gh.json` | 両方 | Antigravity の GitHub セッションだけに足す設定（通信先の許可） |
 | `.gemini/config/AGENTS.md` | 両方 | Antigravity 全体への指示（役割分担、`handoff.md` での引き継ぎ、承認ルール） |
@@ -63,7 +63,7 @@ Ubuntu では zsh を使わない限り読まれないので実害はない。
 
 Claude Code の sandbox は、リンクになった `~/.config/git/ignore` を読めないため、`.config/git/ignore` はリンクしない。
 代わりに `symbolic-link.sh` が `git config --global core.excludesfile` でこのファイルを直接指す。
-sandbox からも読めるよう、`.claude/settings.json` の `allowRead` にこのファイルを入れている。
+sandbox からも読めるよう、`.claude/managed-settings.json` の `allowRead` にこのファイルを入れている。
 `core.excludesfile` を設定すると `~/.config/git/ignore` は読まれなくなるので、独自の設定があれば先にリポジトリの `.config/git/ignore` へ取り込んでおく。
 `core.excludesfile` に別のファイルがすでに設定されているときは、`symbolic-link.sh` は設定を変えずに警告を出す。
 そのファイルの設定を `.config/git/ignore` へ取り込んでから `git config --global --unset core.excludesfile` で設定を外し、`symbolic-link.sh` を実行し直す。
@@ -82,7 +82,7 @@ sandbox からも読めるよう、`.claude/settings.json` の `allowRead` に�
 | `jedi-language-server` | coc-jedi が起動する Python LSP |
 | `black` `isort` `flake8` | ale の fixer と coc-diagnostic の formatter |
 | `fzf` `rg` `bat` `fd` | fzf-preview.vim のファイル検索とプレビュー |
-| `jq` | 1.6 以降。`agy-*` が Antigravity CLI の設定をマージする |
+| `jq` | 1.6 以降。`claude-*` と `agy-*` が Claude Code と Antigravity CLI の設定をマージする |
 
 Ubuntu では `bat` が `batcat`、`fd` が `fdfind` という名前で入るため、
 `~/.local/bin` にリンクを張る必要がある（Playbook が実施済み）。
@@ -132,7 +132,36 @@ disabled になっていれば想定どおり。
 Claude Code のセッションから、重要な認証情報を原則読めないようにしている。
 AWS と GitHub の資格情報は、明示的に環境変数へセットして起動したセッションだけが使える。
 
-`symbolic-link.sh` が `.claude/settings*.json` を `~/.claude/` へ、`.local/bin/claude-*` を `~/.local/bin/` へリンクする。
+`symbolic-link.sh` が `.claude/managed-settings.json` と `settings-aws.json` / `settings-gh.json` を `~/.claude/` へ、`.local/bin/claude-*` を `~/.local/bin/` へリンクする。
+
+### 設定の管理
+
+`~/.claude/settings.json` は、`/model` や `/effort` でモデルを変えるたびに Claude Code が書き換える。
+リンクにするとリポジトリに差分が出るため、リンクしない。
+代わりに `claude-safe` / `claude-aws` / `claude-gh` が起動のたびに、`managed-settings.json` を jq で `settings.json` へマージする。
+
+- `managed-settings.json` に書いたキーは毎回この値で上書きする。`enabledPlugins` や `sandbox` のようなオブジェクトは、書いたキーだけを上書きする。
+- `permissions.deny` は、`managed-settings.json` の内容で置き換える。
+- `permissions.allow` / `ask` は、既存のルールに足し合わせる（重複は除く）。
+- それ以外のキー（`model`、`modelSettings`、`effortLevel` など）は残る。
+- ルール中の `~/` は Claude Code が解釈するので、`agy-*` と違って `$HOME` に展開しない。
+- `settings.json` がシンボリックリンクなら、リンク先には書き込まない。読める内容を引き継ぎ、パーミッション `600` の通常のファイルに置き換える。
+- `settings.json` がない、空、リンク切れのときは `{}` として扱う。
+- `settings.json`（空のときを除く）と `managed-settings.json` は、それぞれ JSON のオブジェクトを 1 つだけ含む必要がある。そうでなければ、既存のファイルを変えずにエラーで止まる。
+- リンク先が読めないとき、あるかどうか分からないとき（途中のディレクトリに権限がないなど）も、既存のリンクを変えずにエラーで止まる。
+
+`symbolic-link.sh` は jq を入れる前に実行するので、jq を使わずに `settings.json` を用意する。
+シンボリックリンクなら、リンク先の内容（リンク切れなら `managed-settings.json`）を写した通常のファイルに置き換える。ファイルがなければ `managed-settings.json` をパーミッション `600` でコピーする。
+リンク先が読めないときや、あるかどうか分からないときは、リンクを残して警告を出し、ほかのリンクの作成を続ける。
+
+ファイルの編集と git の操作は、次のように承認する。
+
+- `permissions.defaultMode: "acceptEdits"` で、作業ディレクトリ内のファイルの作成・編集は確認なしで行う。
+  ただし `.git` や `.claude`、`.zshrc` などの保護されたパスの編集には、Claude Code 本体が確認を出す。
+- 変更の確認は、`git add` / `git commit` の前に `git diff` で行う。
+  そのため `permissions.ask` に `git add` / `commit` / `push` / `reset` / `restore` / `checkout` / `clean` / `stash` を入れ、ステージやコミット、未コミットの変更を消す操作には確認を出す。
+  `ask` のルールは `autoAllowBashIfSandboxed` より優先されるので、sandbox 内でも確認が出る。
+  ルールはコマンドの書き出しで照合するので、`git -C <dir> add` のような形には一致しない。確認の取りこぼしを防ぐ補助なので、承認のルールは `CLAUDE.md` にも書いている。
 
 ### 起動方法
 
@@ -156,7 +185,7 @@ Ubuntu では `.bash_aliases` を `.profile`（ログインシェル）と `.bas
 - ラッパーは起動前に既存の AWS / GitHub の認証関連の環境変数を削除する。
 - `settings-aws.json` と `settings-gh.json` は `--settings` で読み込む。Claude から認証情報の値を直接読めないよう、`mask` を指定している。
   ただし、認証情報は `claude` プロセスの環境変数には存在する。
-- どのセッションでも、sandbox 内のコマンドは確認なしで実行する（`autoAllowBashIfSandboxed`）。
+- どのセッションでも、sandbox 内のコマンドは確認なしで実行する（`autoAllowBashIfSandboxed`）。`permissions.ask` / `deny` に一致するコマンドは除く。
   AWS / GitHub のセッションでは `allowUnsandboxedCommands: false` で、sandbox の外でのコマンド実行を禁止している。
 - 通信先は sandbox の `allowedDomains` で制限している。AWS は `*.amazonaws.com` と `*.api.aws`、GitHub は `github.com` と `api.github.com` だけ。
 - AWS の資格情報には期限がある。期限が切れたら、セッションを起動し直す。SSO のプロファイルでは、先に `aws sso login --profile <profile>` を実行する。
@@ -175,7 +204,7 @@ Claude Code と同じく、AWS と GitHub の資格情報はラッパーで起�
 
 `symbolic-link.sh` が `.codex/*.config.toml` と `.codex/AGENTS.md` を `~/.codex/` へ、`.local/bin/codex-*` を `~/.local/bin/` へリンクする。
 `~/.codex` 本体は Claude Code から読めないが、リポジトリの `.codex/` は読める。
-`settings.json` の禁止規則を `//Users/*/.codex/**` にして、ホーム直下の `~/.codex` だけを対象にしている。
+`managed-settings.json` の禁止規則を `//Users/*/.codex/**` にして、ホーム直下の `~/.codex` だけを対象にしている。
 `~/.codex/config.toml` は Codex が自動で書き換えるため、リンクしない。代わりに、リポジトリにはテンプレートの `.codex/config.toml.example` を置く。
 `aws.config.toml` と `gh.config.toml` のプロファイルは、`config.toml` で定義した権限プロファイル `secure` を `extends` で引き継ぐ。
 
@@ -337,10 +366,14 @@ macOS の `.zshrc` と Ubuntu の `.bash_aliases` では `alias agy='agy-safe'` 
 - `gh` は `~/.config/gh` を読めないと起動に失敗する。`agy-gh` は `GH_CONFIG_DIR` を存在しないフォルダに向け、`gh` が `GH_TOKEN` だけで動くようにしている。
 - sandbox は既定で通信を許さない。許可するドメインは `permissions.allow` に `read_url(<domain>)` で足す。
   `read_url(<domain>)` はサブドメインにも一致するので、AWS は `*.` を付けずに `amazonaws.com` と `api.aws` を指定している。
-- `toolPermission: "proceed-in-sandbox"` で、sandbox 内のコマンドは確認なしで実行する。AWS / GitHub のセッションも同じ設定を引き継ぐ。
+- `toolPermission: "proceed-in-sandbox"` で、sandbox 内のコマンドは確認なしで実行する（`permissions.ask` / `deny` に一致するコマンドは除く）。AWS / GitHub のセッションも同じ設定を引き継ぐ。
+- `agentMode: "accept-edits"` で、ワークスペース内のファイルの編集は確認なしで行う。sandbox の外でのコマンド実行には確認が出る。
+- Claude Code と同じく、`permissions.ask` に `command(git add)` などを入れ、ステージやコミット、未コミットの変更を消す git の操作には確認を出す。
+  `command(...)` はスペースで区切ったトークンの前方一致で、ワイルドカードは使わない。`-p` では確認が出ないので、これらの操作は拒否される。
+  `git -C <dir> add` のような形には一致しないので、承認のルールは `AGENTS.md` にも書いている。
 - sandbox の外での実行を確認なしで拒否する手段が、個人アカウントにはない（`unsandboxed(...)` のルールはビジネスとエンタープライズのアカウントだけで有効）。
   エージェントは sandbox の外での実行を要求できる。`agy-aws` / `agy-gh` では、確認なしで実行される経路を次のように止めている。
-  - auto モードでは確認なしで実行されることがある。v1.5.7 以降は `agentMode` がないと auto で起動するので、`settings-aws.json` / `settings-gh.json` で `"agentMode": ""`（default モード）にしている。
+  - auto モードでは確認なしで実行されることがある。v1.5.7 以降は `agentMode` がないと auto で起動するので、`managed-settings.json` と `settings-aws.json` / `settings-gh.json` で `"agentMode": "accept-edits"` にしている。
   - `--mode auto` と `--dangerously-skip-permissions`、ラッパーが付ける `--sandbox` / `--settings` は、資格情報を取得する前にエラーにする。`agy` と同じく、`--` かオプションでない最初の引数で検査を終える。
   - `--remote-agent` もエラーにする。Remote Agent はリモート側の権限設定で動き、ここで渡す設定が効かない。
   - 検査はオプションの一覧を `agy` 1.5.28 に合わせている。一覧にないオプションはエラーにするので、`agy` にオプションが増えたら一覧を足す。

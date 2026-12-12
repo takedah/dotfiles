@@ -1,8 +1,19 @@
 {
   "permissions": {
+    "defaultMode": "acceptEdits",
     "allow": [
       "Bash(npm run lint)",
       "Bash(npm run test *)"
+    ],
+    "ask": [
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git reset *)",
+      "Bash(git restore *)",
+      "Bash(git checkout *)",
+      "Bash(git clean *)",
+      "Bash(git stash *)"
     ],
     "deny": [
       "Read(./.env)",
@@ -27,12 +38,10 @@
       "~/.agents/skills"
     ]
   },
-  "model": "opus",
   "enabledPlugins": {
     "aws-core@claude-plugins-official": false,
     "aws-agents@claude-plugins-official": true
   },
-  "extraKnownMarketplaces": {},
   "sandbox": {
     "enabled": true,
     "failIfUnavailable": true,

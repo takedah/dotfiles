@@ -22,7 +22,55 @@ ln -sf ~/dotfiles/.default-python-packages ~/.default-python-packages
 ln -sf ~/dotfiles/.default-npm-packages ~/.default-npm-packages
 ln -sf ~/dotfiles/.editorconfig ~/.editorconfig
 ln -sf ~/dotfiles/.git-prompt.sh ~/.git-prompt.sh
-ln -sf ~/dotfiles/.claude/settings.json ~/.claude/settings.json
+ln -sf ~/dotfiles/.claude/managed-settings.json ~/.claude/managed-settings.json
+# ~/.claude/settings.json は Claude Code が書き換えるローカルのファイルにし、claude-* が起動時に
+# managed-settings.json をマージする。jq がまだない環境でも動くよう、ここでは jq を使わない。
+# シンボリックリンクは、リンク先の内容（リンク切れなら managed-settings.json）を一時ファイルに写してから置き換える。
+# リンク先が読めないときや、権限のないディレクトリに隠れてあるかどうか分からないときは、置き換えない。
+# 多段のリンク切れは、途中のリンクをたどって判定する（循環に備えて 40 段まで）。
+link_target_missing() {
+  local d p n="${2:-0}"
+  ((n < 40)) || return 1
+  d="$(readlink "$1")" || return 1
+  [[ "$d" == /* ]] || d="$(dirname "$1")/$d"
+  # A trailing slash would make -L look through the link, so drop it.
+  while [[ "$d" != / && "$d" == */ ]]; do
+    d="${d%/}"
+  done
+  while p="$(dirname "$d")"; [[ "$p" != "$d" ]]; do
+    if [[ -d "$p" && -x "$p" ]]; then
+      [[ -e "$d" ]] && return 1
+      if [[ -L "$d" ]]; then
+        link_target_missing "$d" $((n + 1))
+        return
+      fi
+      return 0
+    fi
+    if [[ -L "$p" && ! -e "$p" ]]; then
+      link_target_missing "$p" $((n + 1))
+      return
+    fi
+    [[ -e "$p" ]] && return 1
+    d="$p"
+  done
+  return 1
+}
+if [ -L ~/.claude/settings.json ] && { { [ -e ~/.claude/settings.json ] && [ ! -r ~/.claude/settings.json ]; } ||
+  { [ ! -e ~/.claude/settings.json ] && ! link_target_missing ~/.claude/settings.json; }; }; then
+  echo "~/.claude/settings.json のリンク先を読めないため置き換えない。リンク先の権限を確かめてから再実行する。" >&2
+elif [ -L ~/.claude/settings.json ]; then
+  src=~/dotfiles/.claude/managed-settings.json
+  [ -e ~/.claude/settings.json ] && src=~/.claude/settings.json
+  tmp="$(mktemp "$HOME/.claude/settings.json.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  cat "$src" >"$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" ~/.claude/settings.json
+  trap - EXIT
+fi
+if [ ! -e ~/.claude/settings.json ] && [ ! -L ~/.claude/settings.json ]; then
+  install -m 600 ~/dotfiles/.claude/managed-settings.json ~/.claude/settings.json
+fi
 ln -sf ~/dotfiles/.claude/settings-aws.json ~/.claude/settings-aws.json
 ln -sf ~/dotfiles/.claude/settings-gh.json ~/.claude/settings-gh.json
 ln -sf ~/dotfiles/.claude/CLAUDE.md ~/.claude/CLAUDE.md

@@ -1,6 +1,6 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/settings.json",
-  "agentMode": "",
+  "agentMode": "accept-edits",
   "permissions": {
     "allow": [
       "read_url(amazonaws.com)",

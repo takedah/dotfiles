@@ -14,17 +14,100 @@ command -v gh >/dev/null 2>&1 || {
   echo "error: GitHub CLI (gh) not found in PATH" >&2
   exit 127
 }
+command -v jq >/dev/null 2>&1 || {
+  echo "error: jq not found in PATH" >&2
+  exit 127
+}
 CLAUDE_BIN="$(command -v claude || true)"
 if [[ -z "$CLAUDE_BIN" ]]; then
   echo "error: claude command not found in PATH" >&2
   exit 127
 fi
 
-SETTINGS_FILE="$HOME/.claude/settings-gh.json"
-if [[ ! -r "$SETTINGS_FILE" ]]; then
-  echo "error: $SETTINGS_FILE not found or not readable" >&2
+CLAUDE_DIR="$HOME/.claude"
+USER_SETTINGS_FILE="$CLAUDE_DIR/settings.json"
+MANAGED_FILE="$CLAUDE_DIR/managed-settings.json"
+SESSION_FILE="$CLAUDE_DIR/settings-gh.json"
+for f in "$MANAGED_FILE" "$SESSION_FILE"; do
+  if [[ ! -r "$f" ]]; then
+    echo "error: $f not found or not readable" >&2
+    exit 1
+  fi
+done
+
+# Succeeds only if the target of the symlink $1 is known not to exist. Walks up
+# the target path to the first directory that can be searched and checks the
+# entry there, so a target hidden by an unsearchable directory does not count.
+# Dangling links found on the way are followed, up to 40 links to stop loops.
+link_target_missing() {
+  local d p n="${2:-0}"
+  ((n < 40)) || return 1
+  d="$(readlink "$1")" || return 1
+  [[ "$d" == /* ]] || d="$(dirname "$1")/$d"
+  # A trailing slash would make -L look through the link, so drop it.
+  while [[ "$d" != / && "$d" == */ ]]; do
+    d="${d%/}"
+  done
+  while p="$(dirname "$d")"; [[ "$p" != "$d" ]]; do
+    if [[ -d "$p" && -x "$p" ]]; then
+      [[ -e "$d" ]] && return 1
+      if [[ -L "$d" ]]; then
+        link_target_missing "$d" $((n + 1))
+        return
+      fi
+      return 0
+    fi
+    if [[ -L "$p" && ! -e "$p" ]]; then
+      link_target_missing "$p" $((n + 1))
+      return
+    fi
+    [[ -e "$p" ]] && return 1
+    d="$p"
+  done
+  return 1
+}
+
+# ~/.claude/settings.json is a local file that Claude Code rewrites when the
+# model or effort is changed, so it is not a symlink into dotfiles. Merge the
+# managed keys on every launch instead: managed values win, managed deny rules
+# replace existing ones, and allow/ask rules are added to existing ones.
+# A symlinked settings.json is read through but replaced by a regular file,
+# never written through. Nothing is changed until the final mv, so a failed
+# merge leaves the existing file or link as it was.
+mkdir -p "$CLAUDE_DIR"
+if [[ -L "$USER_SETTINGS_FILE" && ! -e "$USER_SETTINGS_FILE" ]] &&
+  ! link_target_missing "$USER_SETTINGS_FILE"; then
+  echo "error: cannot tell whether the target of $USER_SETTINGS_FILE exists" >&2
   exit 1
 fi
+if [[ -e "$USER_SETTINGS_FILE" && ! -r "$USER_SETTINGS_FILE" ]]; then
+  echo "error: $USER_SETTINGS_FILE exists but is not readable" >&2
+  exit 1
+fi
+# A missing, empty, or dangling settings.json starts from {}.
+USER_INPUT="$USER_SETTINGS_FILE"
+[[ -e "$USER_INPUT" ]] || USER_INPUT=/dev/null
+TMP_FILE="$(mktemp "$USER_SETTINGS_FILE.XXXXXX")"
+trap 'rm -f "$TMP_FILE"' EXIT
+# Read whole files as strings: --slurpfile can miss a truncated last value.
+if ! jq -n --rawfile u "$USER_INPUT" --rawfile m "$MANAGED_FILE" '
+  def one($name):
+    (try fromjson catch error("\($name) is not valid JSON"))
+    | if type == "object" then .
+      else error("\($name) must contain exactly one JSON object") end;
+  ($u | if test("^\\s*$") then {} else one("settings.json") end) as $u
+  | ($m | one("managed-settings.json")) as $m
+  | ($u * $m)
+  | .permissions = reduce ("allow", "ask") as $k (.permissions // {};
+      if $m.permissions[$k] then .[$k] = ((($u.permissions[$k] // []) + $m.permissions[$k]) | unique) else . end)
+  | .permissions.deny = ($m.permissions.deny // [])
+' >"$TMP_FILE"; then
+  echo "error: could not merge $MANAGED_FILE into $USER_SETTINGS_FILE" >&2
+  exit 1
+fi
+chmod 600 "$TMP_FILE"
+mv "$TMP_FILE" "$USER_SETTINGS_FILE"
+trap - EXIT
 
 # Do not accidentally carry AWS credentials into a GitHub-only session.
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN 2>/dev/null || true
@@ -71,6 +154,6 @@ export GIT_TERMINAL_PROMPT=0
 # Set this after `gh auth token` above, which needs the real config.
 export GH_CONFIG_DIR="/nonexistent/claude-gh"
 
-exec "$CLAUDE_BIN" --settings "$SETTINGS_FILE" --system-prompt-snapshot off \
+exec "$CLAUDE_BIN" --settings "$SESSION_FILE" --system-prompt-snapshot off \
   --append-system-prompt "このセッションは claude-gh で起動した。GitHub の資格情報（GH_TOKEN）は mask された環境変数として使える。AWS の資格情報は使えない。" \
   "$@"
