@@ -362,9 +362,11 @@ $ jq . ~/.gemini/antigravity-cli/settings.json
 
 ## Key bindings
 
+### Neovim
+
 `<Leader>` は `<Space>`、`m` が `[dev]`、`z` が `[ff]`（fzf-preview）の前置キー。
 
-### 検索・移動
+#### 検索・移動
 
 | | |
 |---|---|
@@ -375,12 +377,13 @@ $ jq . ~/.gemini/antigravity-cli/settings.json
 | `zd` `zt` `zrf` `zo` `zq` | 定義 / 型定義 / 参照 / アウトライン / 診断 |
 | `<Leader>e` `<Leader>E` | fern ドロワーを開く / 現在のファイルを選択して開く |
 
-### 編集・LSP
+#### 編集・LSP
 
 | | |
 |---|---|
 | `gd` `gy` `gi` `gr` | 定義 / 型定義 / 実装 / 参照へジャンプ |
 | `K` | ホバードキュメントを表示 |
+| `<C-f>` `<C-b>` | ポップアップ（ホバードキュメント等）をスクロール |
 | `[g` `]g` | 前後の診断へ移動 |
 | `<C-k>` `<C-j>` | 前後の ale 警告へ移動 |
 | `<Leader>rn` | シンボルのリネーム |
@@ -388,12 +391,16 @@ $ jq . ~/.gemini/antigravity-cli/settings.json
 | `<Leader>ac` `<Leader>qf` `<Leader>cl` | code action / 現在行の自動修正 / code lens |
 | `mf` | TypeScript のみ: eslint autofix → prettier |
 | `<Tab>` `<S-Tab>` `<CR>` | 補完候補の選択と確定 |
+| `<C-Space>` | インサートモードで補完を手動起動 |
 | `<C-s>` | 選択範囲を段階的に拡張 |
 
 Python は保存時に ale が black をかける（`g:ale_fix_on_save`）。
 全ファイルタイプで行末空白と末尾の空行も除去される。
 
 ### tmux
+
+`prefix` は既定の `C-b`、コピーモードは vi キーバインド（`mode-keys vi`）。
+マウス操作も有効（`mouse on`）で、ドラッグコピーのほかホイールスクロールやクリックでのペイン・ウィンドウ選択ができる。
 
 | | |
 |---|---|
